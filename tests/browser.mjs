@@ -59,9 +59,14 @@ for (const [engine, width] of [
     await see(a, "Remove feature");
     const [answer] = (await publicRoom()).items;
     assert.equal(answer.featured, true);
+    await b.goto(host.audience);
+    await click(b, "Read answers · 1");
+    assert.equal(await b.evaluate(() => document.activeElement.textContent), "Answers · 1");
     await b.goto(answer.url);
     await see(b, "We chose the timber.");
     assert.equal(await b.getByRole("article").count(), 1);
+    assert.ok(await b.evaluate(() => document.querySelector("article")
+      .compareDocumentPosition(document.querySelector("textarea")) & Node.DOCUMENT_POSITION_FOLLOWING));
     for (const page of [a, b])
       assert.ok(
         await page.evaluate(
