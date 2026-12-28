@@ -85,6 +85,34 @@ for (const [engine, width] of [
     await see(b, "Question removed.");
     await click(a, "Refresh queue");
     await see(a, "Review queue · 0");
+    // Simulate a committed request whose acknowledgement never arrived.
+    let received;
+    const committed = new Promise((resolve) => {
+      received = resolve;
+    });
+    await b.route(
+      "**/api/questions/*",
+      async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const response = await route.fetch();
+        received(response.ok());
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await b.getByLabel("Your question").fill("How did you test it?");
+    await b.getByRole("checkbox").check();
+    await click(b, "Send for review");
+    assert.equal(await committed, true);
+    await b.reload();
+    const recovered = await b.locator("code").last().innerText();
+    assert.ok(recovered !== token && recovered.length === 64);
+    await b.getByText("Remove my question").click();
+    await b.getByLabel("Removal code").fill(recovered);
+    await click(b, "Remove permanently");
+    await see(b, "Question removed.");
+    await click(a, "Refresh queue");
+    await see(a, "Review queue · 0");
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),

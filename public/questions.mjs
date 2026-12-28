@@ -726,7 +726,9 @@ export async function mountQuestions(root) {
           })
         : null;
     const check = tick(
-      "I agree to public sharing of this question" +
+      (demo
+        ? "Show this question in the fictional room"
+        : "I agree to public sharing of this question") +
         (alias ? " and my alias" : "") +
         " after review.",
       "consent",
@@ -774,6 +776,11 @@ export async function mountQuestions(root) {
       token ||= Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
         b.toString(16).padStart(2, "0"),
       ).join("");
+      // The request may commit even if navigation loses its acknowledgement.
+      if (!demo) {
+        codes.add(token);
+        remember();
+      }
       try {
         await send({
           action: "ask",
@@ -795,8 +802,6 @@ export async function mountQuestions(root) {
       } catch (e) {
         result.textContent = e.message + " Save your text before refreshing.";
         if (!demo) {
-          codes.add(token);
-          remember();
           result.append(
             text("If the request arrived, you can remove it with this code."),
             el("code", {}, token),
