@@ -126,9 +126,9 @@ export function verifyPackage(directory, id, commit) {
   for (const [path, bytes] of Object.entries(files))
     assert(read(assets + path).equals(bytes), "Packaged file changed: " + path);
 }
-export async function fresh(id, token, request = fetch) {
+function readAccount(id, token, request) {
   assert(token, "Missing CLOUDFLARE_API_TOKEN");
-  async function get(path) {
+  return async function get(path) {
     const response = await request(
       "https://api.cloudflare.com/client/v4/accounts/" +
         id +
@@ -148,7 +148,10 @@ export async function fresh(id, token, request = fetch) {
     const body = await response.json();
     assert(body.success === true, "Could not verify Cloudflare target");
     return body;
-  }
+  };
+}
+export async function fresh(id, token, request = fetch) {
+  const get = readAccount(id, token, request);
   const subdomain = await get("subdomain");
   assert(
     subdomain.result?.subdomain === "loftwah",
@@ -173,4 +176,72 @@ export async function fresh(id, token, request = fetch) {
       (scripts.result_info?.total_count ?? 0) === 0,
     "Expected a fresh Worker name. Stop and review the existing deployment.",
   );
+}
+
+// Distinct from first publication. Pin both the public build and the live account
+// version. Never forward the provider token to a public URL.
+export async function existing(id, token, env, request = fetch) {
+  const previous = env.QUESTIONS_PREVIOUS_COMMIT;
+  const version = env.QUESTIONS_PREVIOUS_VERSION;
+  const checksum = env.QUESTIONS_PREVIOUS_BUILD_SHA256;
+  assert.match(previous ?? "", /^[a-f0-9]{40}$/);
+  assert.notEqual(previous, env.QUESTIONS_COMMIT, "Already live");
+  assert.match(version ?? "", /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+  assert.match(checksum ?? "", /^[a-f0-9]{64}$/);
+  const get = readAccount(id, token, request);
+  const script = async (suffix) =>
+    (await get("scripts/" + name + "/" + suffix)).result;
+  assert.equal((await get("subdomain")).result?.subdomain, "loftwah");
+  const subdomain = await script("subdomain");
+  assert(
+    subdomain.enabled === true && subdomain.previews_enabled === false,
+    "Review the public target",
+  );
+  const settings = await script("settings");
+  assert(
+    settings.compatibility_date === "2026-10-24" &&
+      settings.logpush === false &&
+      !settings.placement?.mode,
+    "Review Worker settings",
+  );
+  for (const value of [
+    settings.compatibility_flags,
+    settings.bindings,
+    settings.tags ?? [],
+    settings.tail_consumers ?? [],
+  ])
+    assert(
+      Array.isArray(value) && !value.length,
+      "Unexpected Worker configuration",
+    );
+  const current = await script("versions/" + version);
+  assert(
+    current.id === version &&
+      Array.isArray(current.resources?.bindings) &&
+      !current.resources.bindings.length,
+    "Unexpected version or bindings",
+  );
+  const result = await request(origin + "/build.json", {
+    method: "GET",
+    redirect: "error",
+    credentials: "omit",
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  assert.equal(result.status, 200);
+  const bytes = Buffer.from(await result.arrayBuffer());
+  assert.equal(digest(bytes), checksum, "Live build digest changed");
+  const record = JSON.parse(bytes);
+  assert(
+    record.schema === "questions.release/1" && record.source === previous,
+    "Unexpected live release",
+  );
+  const deployed = (await script("deployments")).deployments[0];
+  assert(
+    deployed.versions.length === 1 &&
+      deployed.versions[0].version_id === version &&
+      deployed.versions[0].percentage === 100,
+    "Expected the reviewed single deployment at 100%",
+  );
+  console.log("Prior version for recovery:", version, previous);
 }

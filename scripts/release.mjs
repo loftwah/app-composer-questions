@@ -9,6 +9,7 @@ import {
   account,
   checkout,
   fresh,
+  existing,
   noOverlay,
   origin,
   verifyPackage,
@@ -93,11 +94,25 @@ async function release(mode) {
         "Offline packaging passed. The account and public host were not queried.",
       );
     checkout(commit);
-    await fresh(id, token);
+    const update = mode === "--check-update" || mode === "--publish-update";
+    if (update) {
+      assert.match(process.env.QUESTIONS_PREVIOUS_COMMIT ?? "", /^[a-f0-9]{40}$/);
+      execFileSync("git", [
+        "merge-base",
+        "--is-ancestor",
+        process.env.QUESTIONS_PREVIOUS_COMMIT,
+        commit,
+      ]);
+      await existing(id, token, process.env);
+    } else await fresh(id, token);
     noOverlay();
     verifyPackage(pkg, id, commit);
-    console.log("Fresh target verified", origin, commit);
-    if (mode === "--publish") {
+    console.log(
+      update ? "Reviewed update verified" : "Fresh target verified",
+      origin,
+      commit,
+    );
+    if (mode === "--publish" || mode === "--publish-update") {
       cf(deploy, { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: id });
       for (let i = 0; ; i++) {
         try {
@@ -116,7 +131,7 @@ async function release(mode) {
 const [mode, ...extra] = process.argv.slice(2);
 assert(
   !extra.length &&
-    ["--offline", "--verify", "--dry-run", "--publish"].includes(mode),
+    ["--offline", "--verify", "--dry-run", "--publish", "--check-update", "--publish-update"].includes(mode),
   "Unknown release option",
 );
 await release(mode);
