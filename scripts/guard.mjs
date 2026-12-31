@@ -107,7 +107,7 @@ export function verifyPackage(directory, id, commit) {
   const read = (path) => regular(directory + "/" + path);
   try {
     assert.deepEqual(JSON.parse(read("config.json")), {
-      producer: { name: "cf", version: "1.1.0" },
+      producer: { name: "cf", version: "1.4.0" },
       settings: { accountId: id },
       buildContext: { isPreview: false, mode: "production" },
     });
