@@ -32,6 +32,18 @@ for (const [engine, width] of [
     await b.goto(host.audience);
     await see(b, "Room unavailable");
     await a.getByLabel("Room title").fill("The workshop");
+    // A host callback may reject with a non-Error. The editor must stay usable.
+    await a.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = () => {
+        window.fetch = original;
+        return Promise.reject(null);
+      };
+    });
+    await click(a, "Refresh queue");
+    await a.getByText(/Your draft is still here/).waitFor();
+    assert.equal(await a.getByLabel("Room title").inputValue(), "The workshop");
+    assert(await a.getByLabel("Room title").isEnabled());
     await a.getByLabel("Theme").selectOption("tide");
     await a.getByLabel("Make the room public").check();
     await a.getByLabel("Accept new questions").check();
@@ -61,12 +73,22 @@ for (const [engine, width] of [
     assert.equal(answer.featured, true);
     await b.goto(host.audience);
     await click(b, "Read answers · 1");
-    assert.equal(await b.evaluate(() => document.activeElement.textContent), "Answers · 1");
+    assert.equal(
+      await b.evaluate(() => document.activeElement.textContent),
+      "Answers · 1",
+    );
     await b.goto(answer.url);
     await see(b, "We chose the timber.");
     assert.equal(await b.getByRole("article").count(), 1);
-    assert.ok(await b.evaluate(() => document.querySelector("article")
-      .compareDocumentPosition(document.querySelector("textarea")) & Node.DOCUMENT_POSITION_FOLLOWING));
+    assert.ok(
+      await b.evaluate(
+        () =>
+          document
+            .querySelector("article")
+            .compareDocumentPosition(document.querySelector("textarea")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    );
     for (const page of [a, b])
       assert.ok(
         await page.evaluate(
